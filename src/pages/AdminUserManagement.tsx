@@ -16,6 +16,17 @@ import { useToast } from "@/hooks/use-toast";
 import { manualLockPortal, manualUnlockPortal, processPortalUnlockRequest } from "@/services/PortalService";
 import { formatToIST } from "@/lib/utils";
 
+import RSMList, { type RSM } from "@/components/admin-user-management/RSMList";
+// import AddRSMModal from "@/components/admin-user-management/AddRSMModal";
+import UpdateRSMModal from "@/components/admin-user-management/UpdateRSMModal";
+import { fetchRSMInfos, getAllRsm, updateRSM } from "@/services/ZsmService";
+// import {
+//   fetchRSMInfos,
+//   addRSM,
+//   updateRSM,
+//   type RSMInfo,
+// } from "@/services/RSMService";
+
 export interface ManagerInfo {
   password: string;
   name: string;
@@ -53,6 +64,13 @@ const AdminUserManagement = () => {
   const [fieldExecutives, setFieldExecutives] = useState<FieldExecutive[]>([]);
 
 
+  // RSM state
+  const [rsms, setRsms] = useState<RSM[]>([]);
+  const [isAddRSMOpen, setIsAddRSMOpen] = useState(false);
+  const [isUpdateRSMOpen, setIsUpdateRSMOpen] = useState(false);
+  const [selectedRSM, setSelectedRSM] = useState<RSM | null>(null);
+
+
   // Fetch managers and field executives from backend
   useEffect(() => {
     fetchData();
@@ -63,14 +81,98 @@ const AdminUserManagement = () => {
       const managersData = await fetchManagerInfos();
       setManagers(managersData);
       const feData = await fetchFieldExecutiveInfos();
-      setFieldExecutives(feData.map(fe => ({ ...fe, id: String(fe.id), managerId: String(fe.managerId), isPortalLocked: fe.isPortalLocked ?? false })));
+      setFieldExecutives(
+        feData.map((fe) => ({
+          ...fe,
+          id: String(fe.id),
+          managerId: String(fe.managerId),
+          isPortalLocked: fe.isPortalLocked,
+        }))
+      );
+      const rsmData = await getAllRsm();
+      console.log("RSM Data:", rsmData); // Log the fetched RSM data
+      setRsms(
+        rsmData.map((r: any) => ({
+          ...r,
+          id: String(r.id),
+          isPortalLocked: r.portalLocked ?? false,
+        }))
+      );
     } catch (error) {
-      // Handle error (show toast, etc.)
+      // Handle error
     }
   };
+
   const [isAddFEOpen, setIsAddFEOpen] = useState(false);
   const [isUpdateFEOpen, setIsUpdateFEOpen] = useState(false);
   const [selectedFE, setSelectedFE] = useState<FieldExecutive | null>(null);
+
+  // RSM handlers
+  // const handleAddRSM = async (rsm: RSMInfo) => {
+  //   try {
+  //     const newRSM = await addRSM(rsm);
+  //     setRsms((prev) => [
+  //       ...prev,
+  //       { ...newRSM, id: String(newRSM.id), isPortalLocked: false },
+  //     ]);
+  //   } catch (error) {
+  //     // Handle error
+  //   }
+  // };
+
+  const handleEditRSM = (rsm: RSM) => {
+    setSelectedRSM(rsm);
+    setIsUpdateRSMOpen(true);
+  };
+
+  const handleUpdateRSM = async (updatedRSM: RSM) => {
+    try {
+      await updateRSM(Number(updatedRSM.id), {
+        name: updatedRSM.name,
+        employeeCode: updatedRSM.employeeCode,
+        phone: updatedRSM.phone,
+        department: updatedRSM.department,
+        designation: updatedRSM.designation,
+        region: updatedRSM.region,
+        managedTerritories: updatedRSM.managedTerritories,
+      });
+      const rsmData = await getAllRsm();
+      setRsms(
+        rsmData.map((r: any) => ({
+          ...r,
+          id: String(r.id),
+          isPortalLocked: r.isPortalLocked ?? false,
+        }))
+      );
+    } catch (error) {
+      // Handle error
+    }
+  };
+
+  const lockOrUnlockRSMPortal = async (rsm: RSM) => {
+    const isUnlocking = rsm.isPortalLocked;
+    const obj = {
+      adminId,
+      userId: rsm.id,
+      userType: "ZSM", 
+      lockDate: new Date(),
+      reason: isUnlocking ? "" : "Locked By admin",
+    };
+    if (isUnlocking) {
+      await manualUnlockPortal(obj);
+      toast({
+        title: "Portal Unlocked",
+        description: "Portal unlocked successfully.",
+      });
+    } else {
+      await manualLockPortal(obj);
+      toast({
+        title: "Portal locked",
+        description: "Portal Locked successfully.",
+      });
+    }
+    fetchData();
+  };
 
   // Manager handlers
   const handleAddManager = async (manager: ManagerInfo) => {
@@ -135,7 +237,7 @@ const AdminUserManagement = () => {
         "adminId": adminId,
         "userId": fe.id,
         "userType": "FIELD_EXECUTIVE",
-       "lockDate": new Date(),
+        "lockDate": new Date(),
         "reason": ""
       }
       let response = await manualUnlockPortal(obj);
@@ -183,7 +285,7 @@ const AdminUserManagement = () => {
         "adminId": adminId,
         "userId": manager.id,
         "userType": "MANAGER",
-       "lockDate": new Date(),
+        "lockDate": new Date(),
         "reason": "Locked By admin"
       }
       let response = await manualLockPortal(obj);
@@ -264,6 +366,24 @@ const AdminUserManagement = () => {
               }} />
           </section>
 
+          {/* Regional Sales Managers Section */}
+          <section>
+            <div className="flex items-center justify-between mb-4">
+              <h1 className="text-2xl font-display font-bold text-foreground">
+                Regional Sales Managers
+              </h1>
+              {/* <Button onClick={() => setIsAddRSMOpen(true)}>
+                <Plus className="h-4 w-4 mr-2" />
+                Add RSM
+              </Button> */}
+            </div>
+            <RSMList
+              rsms={rsms}
+              onEdit={handleEditRSM}
+              onLockPortal={lockOrUnlockRSMPortal}
+            />
+          </section>
+
           {/* Field Executives Section */}
           <section>
             <div className="flex items-center justify-between mb-4">
@@ -308,6 +428,19 @@ const AdminUserManagement = () => {
         fieldExecutive={selectedFE}
         managers={managers}
         onUpdate={handleUpdateFE}
+      />
+
+      {/* RSM Modals */}
+      {/* <AddRSMModal
+        open={isAddRSMOpen}
+        onOpenChange={setIsAddRSMOpen}
+        onAdd={handleAddRSM}
+      /> */}
+      <UpdateRSMModal
+        open={isUpdateRSMOpen}
+        onOpenChange={setIsUpdateRSMOpen}
+        rsm={selectedRSM}
+        onUpdate={handleUpdateRSM}
       />
     </div>
   );
