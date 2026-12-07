@@ -153,3 +153,18 @@ export const cancelFeRequest = async (requestId: number, zsmId: number) => {
   );
   return response.data;
 };
+
+export const fetchRSMInfos = async () => {
+  const res = await API.get(`/api/rsm`);
+  return res.data;
+};
+
+export const updateRSM = async (id: number, data: Partial<any>) => {
+  const res = await API.put(`/api/rsm/${id}`, data);
+  return res.data;
+};
+
+export const getAllRsm = async () => {
+  const res = await API.get(`/admin/get-all-zsm`);
+  return res.data.data;
+};
