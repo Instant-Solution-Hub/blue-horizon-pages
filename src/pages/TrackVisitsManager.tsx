@@ -173,7 +173,11 @@ export default function TrackVisitsManager() {
       visitId: data.visitId,
       status: data.isMissed ? "MISSED" : "COMPLETED",
       notes: data.notes,
-      // No location data for manager
+      // location data for manager
+      latitude: data.location?.lat,
+      longitude: data.location?.lng,
+      locationMethod:data?.locationMethod,
+      photoProof:data?.photoProof,
       activitiesPerformed: data.activitiesPerformed,
       convertedProducts: data.convertedProducts,
       productId:data.detailedProductId,
@@ -192,7 +196,7 @@ export default function TrackVisitsManager() {
     } catch (error) {
       console.error(error);
       toast({
-        title: "Error",
+        title: error.response.data.message,
         description: "Failed to mark visit.",
         variant: "destructive",
       });
@@ -204,7 +208,11 @@ export default function TrackVisitsManager() {
       visitId: data.visitId,
       status: data.isMissed ? "MISSED" : "COMPLETED",
       notes: data.notes,
-      // No location data for manager
+      // location data for manager
+      latitude: data.location?.lat,
+      longitude: data.location?.lng,
+      locationMethod:data?.locationMethod,
+      photoProof:data?.photoProof,
       activitiesPerformed: data.activitiesPerformed,
       convertedProducts: data.convertedProducts,
       productId:data.detailedProductId,
@@ -223,7 +231,7 @@ export default function TrackVisitsManager() {
     } catch (error) {
       console.error(error);
       toast({
-        title: "Error",
+        title: error.response.data.message,
         description: "Failed to re-mark visit.",
         variant: "destructive",
       });
