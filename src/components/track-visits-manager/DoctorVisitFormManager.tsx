@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { PhotoCaptureFallback } from "@/components/track-visits/PhotoCaptureFallback";
 
 interface ScheduledDoctor {
   id: string;
@@ -43,11 +44,10 @@ interface ConversionRow {
   value: number;
 }
 
-
 export interface ManagerDoctorVisitData {
   visitType: "doctor";
   doctorId: string;
-  visitId: string,
+  visitId: string;
   doctorName: string;
   hospital: string;
   designation: string;
@@ -57,22 +57,22 @@ export interface ManagerDoctorVisitData {
   isPreviouslyMissed: boolean;
   activitiesPerformed: string[];
   notes: string;
+  location: { lat: number; lng: number } | null;
+  photoProof?: string;
+  locationMethod?: "gps" | "photo";
+  convertedProducts?: {
+    productId: number;
+    quantity: number;
+    value: number;
+  }[];
   detailedProductIds?: number[];
 }
-
-// const products: Product[] = [
-//   { id: 1, name: "Product A", price: 120 },
-//   { id: 2, name: "Product B", price: 85 },
-//   { id: 3, name: "Product C", price: 60 },
-// ];
-
 
 const activities = [
   "Product Detailing",
   "Sample Distribution",
   "Study Distribution",
   "Stock Updates",
-  //   "Product Conversion",
   "Prescription Review",
   "Follow-up Discussion",
   "New Product Introduction",
@@ -88,9 +88,39 @@ export function DoctorVisitFormManager({ onSubmit, onCancel, products, doctorVis
     { productId: 0, quantity: 1, value: 0 },
   ]);
 
+  // NEW: location / photo capture state
+  const [showPhotoCapture, setShowPhotoCapture] = useState(false);
+  const [pendingPayload, setPendingPayload] = useState<any>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleLocationFallback = (payload: any) => {
+    setPendingPayload(payload);
+    setShowPhotoCapture(true);
+  };
+
+  const handlePhotoCapture = (photoDataUrl: string) => {
+    if (pendingPayload) {
+      onSubmit({
+        ...pendingPayload,
+        location: null,
+        photoProof: photoDataUrl,
+        locationMethod: "photo",
+      });
+    }
+    setShowPhotoCapture(false);
+    setPendingPayload(null);
+    setIsSubmitting(false);
+  };
+
+  const handlePhotoCancel = () => {
+    setShowPhotoCapture(false);
+    setPendingPayload(null);
+    setIsSubmitting(false);
+  };
+
   const handleDoctorChange = (visitId: string) => {
     const doctor = doctorVisits.find((d) => d.visitId === visitId);
-    console.log("doctor change", doctor)
+    console.log("doctor change", doctor);
     onDesignationChange(doctor.designation);
     setSelectedVisit(doctor || null);
   };
@@ -111,10 +141,14 @@ export function DoctorVisitFormManager({ onSubmit, onCancel, products, doctorVis
     );
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!selectedVisit) return;
+
+    setIsSubmitting(true);
+
     if (!isMissed && selectedActivities.length === 0) {
       alert("Please select at least one activity performed");
+      setIsSubmitting(false);
       return;
     }
 
@@ -123,14 +157,20 @@ export function DoctorVisitFormManager({ onSubmit, onCancel, products, doctorVis
       detailedProductIds.length === 0
     ) {
       alert("Please select at least one detailed product");
-      return;
-    }
-    if (isMissed && !notes.trim()) {
-      alert("Notes are mandatory for missed visits");
+      setIsSubmitting(false);
       return;
     }
 
-    onSubmit({
+    if (isMissed && !notes.trim()) {
+      alert("Notes are mandatory for missed visits");
+      setIsSubmitting(false);
+      return;
+    }
+
+    const basePayload: Omit<
+      ManagerDoctorVisitData,
+      "location" | "photoProof" | "locationMethod"
+    > = {
       visitType: "doctor",
       doctorId: selectedVisit.id,
       visitId: selectedVisit.visitId,
@@ -140,19 +180,75 @@ export function DoctorVisitFormManager({ onSubmit, onCancel, products, doctorVis
       category: selectedVisit.category,
       practiceType: selectedVisit.practiceType,
       isMissed,
-      isPreviouslyMissed: selectedVisit.status === "MISSED" ? true : false,
+      isPreviouslyMissed: selectedVisit.status === "MISSED",
       activitiesPerformed: selectedActivities,
       notes,
       detailedProductIds: selectedActivities.includes("Product Detailing")
         ? detailedProductIds
         : [],
+    };
+
+    // If missed, no location needed
+    if (isMissed) {
+      onSubmit({
+        ...basePayload,
+        location: null,
+        locationMethod: undefined,
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Try to get location with timeout
+    const locationTimeout = new Promise((_, reject) => {
+      setTimeout(() => reject(new Error("Location timeout")), 10000);
     });
 
+    try {
+      const position = (await Promise.race([
+        getAccurateLocationWithPromise(),
+        locationTimeout,
+      ])) as GeolocationPosition;
 
+      console.log("Location Accuracy:", position.coords.accuracy);
+
+      // If location accuracy is good (within 100 meters), use GPS
+      if (position.coords.accuracy <= 100) {
+        onSubmit({
+          ...basePayload,
+          location: {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          },
+          locationMethod: "gps",
+        });
+        setIsSubmitting(false);
+      } else {
+        // Location accuracy is poor, fallback to photo
+        handleLocationFallback(basePayload);
+      }
+    } catch (error) {
+      console.error("Location capture failed:", error);
+      // Location failed completely, fallback to photo
+      handleLocationFallback(basePayload);
+    }
+  };
+
+  const getAccurateLocationWithPromise = (): Promise<GeolocationPosition> => {
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      });
+    });
   };
 
   const handleAddRow = () => {
-    setConversionRows([...conversionRows, { productId: 0, quantity: 1, value: 0 }]);
+    setConversionRows([
+      ...conversionRows,
+      { productId: 0, quantity: 1, value: 0 },
+    ]);
   };
 
   const handleRemoveRow = (index: number) => {
@@ -179,17 +275,12 @@ export function DoctorVisitFormManager({ onSubmit, onCancel, products, doctorVis
     setConversionRows(updated);
   };
 
-
   const getRowPrice = (row: ConversionRow) => {
     const product = products.find((p) => p.id === row.productId);
     return product ? product.price * row.quantity : 0;
   };
 
-  const subTotal = conversionRows.reduce(
-    (sum, row) => sum + row.value,
-    0
-  );
-
+  const subTotal = conversionRows.reduce((sum, row) => sum + row.value, 0);
 
 
   return (
@@ -374,13 +465,21 @@ export function DoctorVisitFormManager({ onSubmit, onCancel, products, doctorVis
       </div>
 
       <div className="flex gap-2 justify-end pt-4">
-        <Button variant="outline" onClick={onCancel}>
+        <Button variant="outline" onClick={onCancel} disabled={isSubmitting}>
           Cancel
         </Button>
-        <Button onClick={handleSubmit} disabled={!selectedVisit}>
-          Submit Visit
+        <Button onClick={handleSubmit} disabled={!selectedVisit || isSubmitting}>
+          {isSubmitting ? "Processing..." : "Submit Visit"}
         </Button>
       </div>
+
+      {/* Photo Capture Fallback Modal */}
+      <PhotoCaptureFallback
+        isOpen={showPhotoCapture}
+        onPhotoCapture={handlePhotoCapture}
+        onCancel={handlePhotoCancel}
+      />
+
     </div>
   );
 }
